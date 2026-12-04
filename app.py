@@ -3,57 +3,53 @@ import streamlit as st
 import tensorflow as tf
 import numpy as np
 from PIL import Image
-from pathlib import Path
 
 st.set_page_config(
     page_title="Aerial Object Classifier",
-    page_icon="🦅",
-    layout="centered"
+    page_icon="🦅"
 )
 
-MODEL_PATH = "/content/Best_Aerial_Object_Model.keras"
+MODEL_PATH = "Best_Aerial_Object_Model.tflite"
 
 @st.cache_resource
 def load_model():
-    return tf.keras.models.load_model(MODEL_PATH)
+    interpreter = tf.lite.Interpreter(model_path=MODEL_PATH)
+    interpreter.allocate_tensors()
+    return interpreter
 
 st.title("🦅 Aerial Object Classification")
-st.subheader("Bird vs Drone Detection")
-
-st.write(
-    "Upload an aerial image to identify whether it contains a Bird or Drone."
-)
+st.subheader("Bird vs Drone")
 
 uploaded_file = st.file_uploader(
-    "Upload an Image",
+    "Upload an image",
     type=["jpg", "jpeg", "png"]
 )
 
-if uploaded_file is not None:
-
+if uploaded_file:
     image = Image.open(uploaded_file).convert("RGB")
-
-    st.image(
-        image,
-        caption="Uploaded Image",
-        use_container_width=True
-    )
+    st.image(image, caption="Uploaded Image", use_container_width=True)
 
     if st.button("Classify Image"):
-
         with st.spinner("Analyzing image..."):
+            interpreter = load_model()
 
-            model = load_model()
+            input_details = interpreter.get_input_details()
+            output_details = interpreter.get_output_details()
 
             image = image.resize((224, 224))
+            img_array = np.array(image).astype(np.float32) / 255.0
+            img_array = np.expand_dims(img_array, axis=0)
 
-            image_array = np.array(image).astype("float32") / 255.0
+            interpreter.set_tensor(
+                input_details[0]["index"], img_array
+            )
+            interpreter.invoke()
 
-            image_array = np.expand_dims(image_array, axis=0)
+            prediction = interpreter.get_tensor(
+                output_details[0]["index"]
+            )
 
-            prediction = model.predict(image_array, verbose=0)
-
-            confidence = float(prediction[0][0])
+            confidence = float(np.array(prediction).ravel()[0])
 
             if confidence >= 0.5:
                 result = "DRONE 🚁"
@@ -63,15 +59,9 @@ if uploaded_file is not None:
                 score = 1 - confidence
 
         st.success(f"Prediction: {result}")
-
-        st.metric(
-            "Confidence",
-            f"{score * 100:.2f}%"
-        )
-
-        st.progress(float(score))
+        st.metric("Confidence", f"{score * 100:.2f}%")
+        st.progress(float(np.clip(score, 0, 1)))
 
 st.divider()
+st.caption("Aerial Object Classification Project | ResNet50")
 
-st.write("Aerial Object Classification Project")
-st.write("Powered by Deep Learning - ResNet50")
